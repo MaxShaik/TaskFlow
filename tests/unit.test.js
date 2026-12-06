@@ -1,0 +1,15 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { canAccessWorkspace, validateTaskChange, completionDate } from '../src/utils/policy.js';
+const user={id:2,role:'user'}, admin={id:1,role:'admin'}, task={assigneeId:2,status:'TODO',completedAt:null};
+const forbidden=fn=>assert.throws(fn,e=>e.status===403);
+test('admin can access any workspace',()=>assert.equal(canAccessWorkspace(admin,false),true));
+test('user needs membership',()=>{assert.equal(canAccessWorkspace(user,false),false);assert.equal(canAccessWorkspace(user,true),true);});
+test('assignee can start task',()=>assert.doesNotThrow(()=>validateTaskChange(user,task,{status:'IN_PROGRESS'})));
+test('other user cannot edit',()=>forbidden(()=>validateTaskChange({...user,id:3},task,{status:'IN_PROGRESS'})));
+test('assignee cannot reassign or change title',()=>{forbidden(()=>validateTaskChange(user,task,{assigneeId:3}));forbidden(()=>validateTaskChange(user,task,{title:'Other'}));});
+test('assignee cannot skip workflow or accept own work',()=>{forbidden(()=>validateTaskChange(user,task,{status:'REVIEW'}));forbidden(()=>validateTaskChange(user,{...task,status:'IN_PROGRESS'},{status:'DONE'}));});
+test('assignee submits review with result',()=>assert.doesNotThrow(()=>validateTaskChange(user,{...task,status:'IN_PROGRESS'},{status:'REVIEW',resultUrl:'https://example.com'})));
+test('assignee cannot modify submitted or completed task',()=>{forbidden(()=>validateTaskChange(user,{...task,status:'REVIEW'},{notes:'new'}));forbidden(()=>validateTaskChange(user,{...task,status:'DONE'},{status:'TODO'}));});
+test('admin accepts or reopens any task',()=>{assert.doesNotThrow(()=>validateTaskChange(admin,{...task,status:'REVIEW'},{status:'DONE'}));assert.doesNotThrow(()=>validateTaskChange(admin,{...task,status:'DONE'},{status:'IN_PROGRESS'}));});
+test('completedAt is set only on completion and cleared on reopen',()=>{const now=new Date('2026-12-04T09:00:00Z');assert.equal(completionDate(task,'DONE',now),now);assert.equal(completionDate({...task,status:'DONE',completedAt:now},'DONE'),now);assert.equal(completionDate({...task,status:'DONE',completedAt:now},'IN_PROGRESS'),null);assert.equal(completionDate(task,undefined),null);});
